@@ -111,7 +111,13 @@ namespace FaultLine
     public static class Ads
     {
         public static Action<string, Action, string, string, string> MockShow; // kind, onDone, msg, got, no
-#if FAULTLINE_MAX
+        // ADS DISABLED (no ad keys yet): every ad call is a no-op — rewards are granted immediately, interstitials skipped.
+        // To re-enable, delete this stub block and change `#if false` below back to `#if FAULTLINE_MAX`.
+        public static bool Live => false;
+        public static void Init() { }
+        public static void Rewarded(Action onReward, string msg = null, string got = null, string no = null) { onReward?.Invoke(); }
+        public static void Interstitial(Action onDone) { onDone?.Invoke(); }
+#if false // was: #if FAULTLINE_MAX
         static Action pendingReward, pendingInter; static bool rewardEarned; static int retryR, retryI;
         static string RId => Config.MaxRewardedAndroid; static string IId => Config.MaxInterstitialAndroid;
         public static bool Live => true;
@@ -140,7 +146,7 @@ namespace FaultLine
         {
             if (MaxSdk.IsInterstitialReady(IId)) { pendingInter = onDone; MaxSdk.ShowInterstitial(IId); } else onDone();
         }
-#else
+#elif false // mock test-ad screen, also disabled
         public static bool Live => false;
         public static void Init() { }
         public static void Rewarded(Action onReward, string msg = null, string got = null, string no = null) { MockShow?.Invoke("rewarded", onReward, msg, got, no); }
