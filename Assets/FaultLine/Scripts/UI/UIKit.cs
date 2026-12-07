@@ -8,7 +8,11 @@ namespace FaultLine
     /// <summary>Small UI Toolkit helper layer: theme tokens, fonts, styled builders.</summary>
     public static class U
     {
-        public static Font Body, Semi, Bold, Display, DisplaySemi;
+        public static Font Body, Semi, Bold;
+        static Font kufi, kufiSemi;
+        /// <summary>Display face for grades/titles: Reem Kufi for Arabic; Latin text uses IBM Plex (as the web build's font stack does).</summary>
+        public static Font Display => Save.Ar ? kufi : Semi;
+        public static Font DisplaySemi => Save.Ar ? kufiSemi : Semi;
         public static Color Bg, Ink, Muted, Line, Gold, Surface, Surface2, Plate, Shadow;
         public static bool Dark = true;
         public static readonly Color GoldInk = Hex("#1A1307");
@@ -18,8 +22,8 @@ namespace FaultLine
             Body = Resources.Load<Font>("fonts/IBMPlexSansArabic-Regular");
             Semi = Resources.Load<Font>("fonts/IBMPlexSansArabic-SemiBold") ?? Body;
             Bold = Resources.Load<Font>("fonts/IBMPlexSansArabic-Bold") ?? Semi;
-            Display = Resources.Load<Font>("fonts/ReemKufi-Bold") ?? Bold;
-            DisplaySemi = Resources.Load<Font>("fonts/ReemKufi-SemiBold") ?? Display;
+            kufi = Resources.Load<Font>("fonts/ReemKufi-Bold") ?? Bold;
+            kufiSemi = Resources.Load<Font>("fonts/ReemKufi-SemiBold") ?? kufi;
         }
         public static void ApplyTheme(bool dark)
         {
@@ -37,6 +41,63 @@ namespace FaultLine
         }
         public static Color Hex(string h, float a = 1f) { ColorUtility.TryParseHtmlString(h, out var c); c.a = a; return c; }
 
+        // ---------- 9-slice skins (Resources/ui, drawn @3x; border sizes in px) ----------
+        static readonly Dictionary<string, int> SliceBorder = new Dictionary<string, int>
+        {
+            { "btn_gold", 78 }, { "btn_whatsapp", 78 }, { "btn_green", 78 }, { "btn_red", 78 }, { "btn_violet", 78 }, { "btn_pink", 78 }, { "btn_surface", 78 },
+            { "pill_surface", 51 }, { "pill_selected", 51 }, { "badge_gold", 27 }, { "badge_pink", 27 },
+            { "circle_44", 66 }, { "circle_52", 78 }, { "circle_52_gold", 78 }, { "card_20", 60 }, { "card_play_24", 72 },
+            { "sheet_26", 78 }, { "toast_14", 42 }, { "input_16", 48 }, { "bar_track", 9 }, { "bar_fill_gold", 9 }, { "bar_fill_race", 12 },
+        };
+        /// <summary>Dark-only neutral skins (translucent white / dark surfaces); in light theme the flat style is kept.</summary>
+        static readonly HashSet<string> DarkOnly = new HashSet<string> { "btn_surface", "pill_surface", "pill_selected", "circle_44", "circle_52", "circle_52_gold", "card_20", "sheet_26", "toast_14", "input_16", "bar_track" };
+        class SkinData { public int border; public float radius; }
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<VisualElement, SkinData> Skins = new System.Runtime.CompilerServices.ConditionalWeakTable<VisualElement, SkinData>();
+
+        /// <summary>Draw <paramref name="e"/> with a 9-slice sprite from Resources/ui. radius &gt; 0: corner radius in pt;
+        /// radius &lt; 0: capsule/circle (corners follow min(w,h)/2). Returns false (and leaves the element alone) when skipped.</summary>
+        public static bool Skin(VisualElement e, string key, float radius = -1)
+        {
+            if (!SliceBorder.TryGetValue(key, out int bpx)) return false;
+            if (!Dark && DarkOnly.Contains(key)) return false;
+            var tex = Content.Tex("ui/" + key); if (tex == null) return false;
+            e.style.backgroundImage = new StyleBackground(tex);
+            e.style.backgroundColor = new Color(0, 0, 0, 0);
+            e.style.unitySliceLeft = e.style.unitySliceRight = e.style.unitySliceTop = e.style.unitySliceBottom = bpx;
+            e.style.borderTopWidth = e.style.borderBottomWidth = e.style.borderLeftWidth = e.style.borderRightWidth = 0;
+            bool first = !e.ClassListContains("fl-skin");
+            var sd = new SkinData { border = bpx, radius = radius };
+            e.AddToClassList("fl-skin"); Skins.Remove(e); Skins.Add(e, sd);
+            if (radius > 0) { e.style.unitySliceScale = radius / bpx; Radius(e, radius); }
+            else
+            {
+                var r = e.layout; if (r.width > 1 && r.height > 1) FitSkin(e, sd, r.width, r.height);
+                if (first) e.RegisterCallback<GeometryChangedEvent>(ev => { if (Skins.TryGetValue(e, out var d) && d.radius < 0) FitSkin(e, d, ev.newRect.width, ev.newRect.height); });
+            }
+            return true;
+        }
+        static void FitSkin(VisualElement e, SkinData d, float w, float h)
+        {
+            float rad = Mathf.Min(w, h) / 2f; if (rad < .5f) return;
+            e.style.unitySliceScale = rad / d.border; Radius(e, rad);
+        }
+        /// <summary>Remove a 9-slice skin (e.g. when a box is re-coloured by a caller).</summary>
+        public static void Unskin(VisualElement e)
+        {
+            if (!e.ClassListContains("fl-skin")) return;
+            e.style.backgroundImage = new StyleBackground((Texture2D)null); Skins.Remove(e);
+        }
+        /// <summary>Progress bar: track + fill (fill anchored to the right in Arabic). Set fill width in %.</summary>
+        public static VisualElement Bar(VisualElement parent, float h, out VisualElement fill, string fillKey = "bar_fill_gold")
+        {
+            var bar = E(null, parent); bar.style.height = h; Radius(bar, h / 2); bar.style.backgroundColor = Line; bar.style.overflow = Overflow.Hidden;
+            Skin(bar, "bar_track", h / 2);
+            fill = E("fill", bar); fill.style.height = h; Radius(fill, h / 2); fill.style.backgroundColor = Gold;
+            Skin(fill, fillKey, h / 2);
+            if (Save.Ar) { fill.style.position = Position.Absolute; fill.style.right = 0; }
+            return bar;
+        }
+
         // ---------- element builders ----------
         public static VisualElement E(string cls = null, VisualElement parent = null)
         {
@@ -44,13 +105,53 @@ namespace FaultLine
         }
         public static Label L(string text, float size = 14, Color? color = null, Font font = null, VisualElement parent = null, TextAnchor align = TextAnchor.MiddleCenter, bool wrap = false)
         {
-            var l = new Label(text ?? ""); l.pickingMode = PickingMode.Ignore;
+            var l = new Label(KeepEdgeSpaces(text ?? "")); l.pickingMode = PickingMode.Ignore;
             l.style.fontSize = size; l.style.color = color ?? Ink; l.style.unityTextAlign = align;
             l.style.unityFontDefinition = new StyleFontDefinition(FontDefinition.FromFont(font ?? Body));
             l.style.marginLeft = l.style.marginRight = l.style.marginTop = l.style.marginBottom = 0;
             l.style.paddingLeft = l.style.paddingRight = l.style.paddingTop = l.style.paddingBottom = 0;
             if (wrap) { l.style.whiteSpace = WhiteSpace.Normal; }
             parent?.Add(l); return l;
+        }
+        /// <summary>The text generator trims leading/trailing spaces; keep them ("Cuts " + value) as no-break spaces.</summary>
+        public static string KeepEdgeSpaces(string s)
+        {
+            if (s.Length == 0 || (s[0] != ' ' && s[s.Length - 1] != ' ')) return s;
+            int a = 0, b = s.Length; while (a < b && s[a] == ' ') a++; while (b > a && s[b - 1] == ' ') b--;
+            return new string(' ', a) + s.Substring(a, b - a) + new string(' ', s.Length - b);
+        }
+        static readonly Dictionary<Texture, Texture2D> grayCache = new Dictionary<Texture, Texture2D>();
+        /// <summary>Small desaturated copy of a picture (locked levels are shown in greyscale).</summary>
+        public static Texture2D Gray(Texture2D src, int size = 256)
+        {
+            if (src == null) return null; if (grayCache.TryGetValue(src, out var g) && g != null) return g;
+            int w = size, h = Mathf.Max(1, Mathf.RoundToInt(size * (float)src.height / src.width));
+            var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); var prev = RenderTexture.active;
+            Graphics.Blit(src, rt); RenderTexture.active = rt;
+            g = new Texture2D(w, h, TextureFormat.RGBA32, false); g.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
+            var px = g.GetPixels32();
+            for (int i = 0; i < px.Length; i++) { var c = px[i]; byte y = (byte)Mathf.Clamp((c.r * 77 + c.g * 150 + c.b * 29) >> 8, 0, 255); px[i] = new Color32(y, y, y, c.a); }
+            g.SetPixels32(px); g.wrapMode = TextureWrapMode.Clamp; g.Apply(false, true); grayCache[src] = g; return g;
+        }
+        static readonly Dictionary<Texture, Texture2D> blurCache = new Dictionary<Texture, Texture2D>();
+        /// <summary>Tiny copy of a picture; drawn stretched (bilinear) it reads as a heavy blur — used for frosted-glass panels.</summary>
+        public static Texture2D Blur(Texture2D src)
+        {
+            if (src == null) return null; if (blurCache.TryGetValue(src, out var b) && b != null) return b;
+            var prev = RenderTexture.active; RenderTexture last = null; Texture cur = src;
+            foreach (int s in new[] { 128, 48, 18 }) { var rt = RenderTexture.GetTemporary(s, s, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); rt.filterMode = FilterMode.Bilinear; Graphics.Blit(cur, rt); if (last != null) RenderTexture.ReleaseTemporary(last); last = rt; cur = rt; }
+            RenderTexture.active = last; b = new Texture2D(18, 18, TextureFormat.RGBA32, false); b.ReadPixels(new Rect(0, 0, 18, 18), 0, 0);
+            RenderTexture.active = prev; RenderTexture.ReleaseTemporary(last);
+            b.wrapMode = TextureWrapMode.Clamp; b.filterMode = FilterMode.Bilinear; b.Apply(false, true); blurCache[src] = b; return b;
+        }
+        static Texture2D fadeDown;
+        /// <summary>Vertical alpha ramp (transparent at the top, opaque at the bottom), tinted with unityBackgroundImageTintColor.</summary>
+        public static Texture2D FadeDown()
+        {
+            if (fadeDown != null) return fadeDown; fadeDown = new Texture2D(1, 64, TextureFormat.RGBA32, false); fadeDown.wrapMode = TextureWrapMode.Clamp; fadeDown.filterMode = FilterMode.Bilinear;
+            for (int y = 0; y < 64; y++) { float t = 1 - y / 63f; fadeDown.SetPixel(0, y, new Color(1, 1, 1, Mathf.SmoothStep(0, 1, t))); } // texture row 0 is the bottom
+            fadeDown.Apply(false, true); return fadeDown;
         }
         public static VisualElement Row(VisualElement parent = null, float gap = 0, bool mirror = true)
         {
@@ -120,6 +221,15 @@ namespace FaultLine
                 case BK.Red: b.style.backgroundImage = new StyleBackground(Content.Tex("tex/g_red")); tc = Color.white; break;
                 case BK.Violet: b.style.backgroundImage = new StyleBackground(Content.Tex("tex/g_violet")); Border(b, 1, Hex("#BA96FF", .7f)); tc = Hex("#E2D4FF"); break;
             }
+            switch (kind)
+            {
+                case BK.Surface: Skin(b, "btn_surface"); break;
+                case BK.Primary: Skin(b, "btn_gold"); break;
+                case BK.Green: Skin(b, "btn_green"); break;
+                case BK.Wa: Skin(b, "btn_whatsapp"); break;
+                case BK.Red: Skin(b, "btn_red"); break;
+                case BK.Violet: Skin(b, "btn_violet"); break;
+            }
             if (icon != null) { var ic = Icon(icon, 19, tc, b); if (Save.Ar) ic.style.marginLeft = 7; else ic.style.marginRight = 7; }
             var l = L(text, h >= 48 ? 16 : 14, tc, f, b); l.name = "label";
             Tap(b, onClick); return b;
@@ -128,25 +238,26 @@ namespace FaultLine
         public static void Enable(VisualElement e, bool on) { e.SetEnabled(on); e.style.opacity = on ? 1 : .5f; }
         public static VisualElement GoldPill(out Label val, VisualElement parent = null, bool big = false)
         {
-            var p = Row(parent); Radius(p, 999); Pad(p, big ? 8 : 6, big ? 18 : 13); p.style.backgroundColor = Surface; Border(p, 1, Line);
+            var p = Row(parent); Radius(p, 999); Pad(p, big ? 8 : 6, big ? 18 : 13); p.style.backgroundColor = Surface; Border(p, 1, Line); Skin(p, "pill_surface");
             Coin(big ? 20 : 16, p); val = L("0", big ? 20 : 15, Ink, Semi, p); if (Save.Ar) val.style.marginRight = 7; else val.style.marginLeft = 7;
             return p;
         }
         public static VisualElement IconBtn(string icon, Action onClick, VisualElement parent = null, float s = 44, float icon_s = 22)
         {
             var b = E(null, parent); Size(b, s, s); Radius(b, s / 2); b.style.backgroundColor = Surface; Border(b, 1, Line);
-            b.style.alignItems = Align.Center; b.style.justifyContent = Justify.Center; b.style.flexShrink = 0;
+            b.style.alignItems = Align.Center; b.style.justifyContent = Justify.Center; b.style.flexShrink = 0; Skin(b, "circle_44");
             var ic = Icon(icon, icon_s, Ink, b); ic.name = "icon";
             Tap(b, onClick); return b;
         }
         public static void SetIcon(VisualElement iconBtn, string icon) { var ic = iconBtn.Q("icon"); if (ic != null) ic.style.backgroundImage = new StyleBackground(Content.Icon(icon)); }
         public static VisualElement Card(VisualElement parent = null, float r = 20)
         {
-            var c = E(null, parent); Radius(c, r); c.style.backgroundColor = Surface; Border(c, 1, Line); return c;
+            var c = E(null, parent); Radius(c, r); c.style.backgroundColor = Surface; Border(c, 1, Line); Skin(c, "card_20", r); return c;
         }
         public static VisualElement Badge(string text, VisualElement parent, Texture2D grad = null, Color? tc = null)
         {
             var b = E(null, parent); Radius(b, 9); Pad(b, 2, 7); b.style.backgroundImage = new StyleBackground(grad ?? Content.Tex("tex/g_gold"));
+            if (grad == null || grad == Content.Tex("tex/g_gold")) Skin(b, "badge_gold", 9); else if (grad == Content.Tex("tex/g_pink")) Skin(b, "badge_pink", 9);
             var l = L(text, 10.5f, tc ?? GoldInk, Bold, b); l.name = "label"; return b;
         }
     }
