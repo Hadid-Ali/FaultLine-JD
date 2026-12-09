@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.UIElements;
+using GameAnalyticsSDK;
 #if FAULTLINE_ADMOB && !UNITY_EDITOR
 using GoogleMobileAds.Api;
 #endif
@@ -37,12 +38,14 @@ namespace FaultLine
             }
         }
 
-        public static void ShowBanner(BannerPosition pos = BannerPosition.Bottom)
+        /// <summary>Banner placements — each has its own AdMob unit (see Config).</summary>
+        public const string BannerMainMenu = "MainMenu", BannerLevelsList = "LevelsList";
+        static string bannerPlace = BannerMainMenu;
+
+        public static void ShowBanner(BannerPosition pos = BannerPosition.Bottom, string placement = BannerMainMenu)
         {
             if (AdsRemoved) { HideBanner(); return; }
-            bool first = !BannerVisible;
-            bannerPos = pos; BannerVisible = true; PlatformShowBanner();
-            if (first) GameAnalyticsController.DesignEvent("ad:banner:shown");
+            bannerPos = pos; bannerPlace = placement; BannerVisible = true; PlatformShowBanner();
         }
 
         public static void HideBanner()
@@ -52,50 +55,62 @@ namespace FaultLine
         }
 
         /// <summary>Shows the banner for a screen and pads the screen so content isn't hidden under it.</summary>
-        public static void ShowBannerOn(VisualElement screenRoot, BannerPosition pos = BannerPosition.Bottom)
+        public static void ShowBannerOn(VisualElement screenRoot, BannerPosition pos = BannerPosition.Bottom, string placement = BannerMainMenu)
         {
-            ShowBanner(pos); Reserve(screenRoot);
+            ShowBanner(pos, placement); Reserve(screenRoot);
             // panel layout isn't known on the very first frame — re-measure shortly after
             App.I.Delay(.1f, () => { if (!BannerVisible) return; Reserve(screenRoot); RefreshMock(); });
         }
         public static void HideBannerOn(VisualElement screenRoot)
         {
             HideBanner(); if (screenRoot == null) return;
-            screenRoot.style.paddingTop = 0; screenRoot.style.paddingBottom = 0;
+            var b = BasePad(screenRoot); screenRoot.style.paddingTop = b.x; screenRoot.style.paddingBottom = b.y;
+        }
+        // a screen's own top/bottom padding, remembered so banner space is added to it instead of replacing it
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<VisualElement, object> basePads = new System.Runtime.CompilerServices.ConditionalWeakTable<VisualElement, object>();
+        static Vector2 BasePad(VisualElement r)
+        {
+            if (basePads.TryGetValue(r, out var o)) return (Vector2)o;
+            var v = new Vector2(r.style.paddingTop.value.value, r.style.paddingBottom.value.value); basePads.Add(r, v); return v;
         }
         static void Reserve(VisualElement r)
         {
-            if (r == null) return; float h = BannerVisible ? BannerHeight : 0;
-            r.style.paddingBottom = bannerPos == BannerPosition.Bottom ? h : 0;
-            r.style.paddingTop = bannerPos == BannerPosition.Top ? h : 0;
+            if (r == null) return; float h = BannerVisible ? BannerHeight : 0; var b = BasePad(r);
+            r.style.paddingBottom = b.y + (bannerPos == BannerPosition.Bottom ? h : 0);
+            r.style.paddingTop = b.x + (bannerPos == BannerPosition.Top ? h : 0);
         }
 
-        /// <summary>Shows an interstitial if one is ready. <paramref name="onDone"/> always runs afterwards.</summary>
-        public static void ShowInterstitial(Action onDone)
+        /// <summary>Shows an interstitial if one is ready. <paramref name="onDone"/> always runs afterwards.
+        /// <paramref name="placement"/> is the analytics placement name.</summary>
+        public static void ShowInterstitial(Action onDone, string placement = "Interstitial")
         {
-            GameAnalyticsController.DesignEvent("ad:interstitial");
+            placeI = placement;
             PlatformInterstitial(onDone ?? (() => { }));
         }
 
-        /// <summary>Shows a rewarded ad. <paramref name="onRewarded"/> runs only if the reward was earned.</summary>
-        public static void ShowRewarded(Action onRewarded, string msg = null, string got = null, string no = null)
+        /// <summary>Shows a rewarded ad. <paramref name="onRewarded"/> runs only if the reward was earned.
+        /// <paramref name="placement"/> is the analytics placement name (hint, peek, double, chest…).</summary>
+        public static void ShowRewarded(Action onRewarded, string msg = null, string got = null, string no = null, string placement = "Rewarded")
         {
-            PlatformRewarded(onRewarded, msg, got, no);
+            placeR = placement;
+            PlatformRewarded(() =>
+            {
+                GameAnalyticsController.Ad(GAAdAction.RewardReceived, GAAdType.RewardedVideo, placement);
+                onRewarded?.Invoke();
+            }, msg, got, no);
         }
+        static string placeR = "Rewarded", placeI = "Interstitial";
 
         static void NotReadyToast() { App.I.Toast(Save.Ar ? "الإعلان غير جاهز بعد، حاول بعد لحظات" : "Ad not ready yet, try again in a moment"); }
         static void MarkReward() { Save.D["lastReward"] = (double)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); Save.Persist(); }
 
 #if FAULTLINE_ADMOB && !UNITY_EDITOR
-        static string BId => Config.AdMobBannerAndroid;
         static string IId => Config.AdMobInterstitialAndroid;
-        static string RId => Config.AdMobRewardedAndroid;
+        static string BannerUnit(string placement) => placement == BannerLevelsList ? Config.AdMobBannerLevelsList : Config.AdMobBannerMainMenu;
         public static bool Live => true;
         static bool sdkReady;
-        static BannerView banner; static BannerPosition bannerBuiltFor;
-        static InterstitialAd inter; static RewardedAd rewarded;
-        static Action pendingReward; static bool rewardEarned; static int retryR, retryI;
-        static bool loadingR, loadingI;
+        static InterstitialAd inter;
+        static int retryI; static bool loadingI;
 
         public static void Init()
         {
@@ -103,39 +118,57 @@ namespace FaultLine
             MobileAds.RaiseAdEventsOnUnityMainThread = true;
             MobileAds.Initialize(status =>
             {
-                sdkReady = true; LoadR(); LoadI();
+                sdkReady = true; LoadAllR(); LoadI();
                 if (BannerVisible) PlatformShowBanner();
             });
         }
 
-        // ---- rewarded ----
-        static void LoadR()
+        // ---- rewarded: one AdMob unit per placement, each preloaded ----
+        // Placement names must match the ShowRewarded(..., placement) call sites.
+        class RSlot { public string placement, unit; public RewardedAd ad; public bool loading; public int retry; }
+        static readonly RSlot[] rSlots =
         {
-            if (loadingR || (rewarded != null && rewarded.CanShowAd())) return;
-            loadingR = true;
-            RewardedAd.Load(RId, new AdRequest(), (ad, err) =>
+            new RSlot { placement = "Hint",   unit = Config.AdMobRewardedHint },
+            new RSlot { placement = "Peek",   unit = Config.AdMobRewardedPeek },
+            new RSlot { placement = "Double", unit = Config.AdMobRewardedDoubleGold },
+            new RSlot { placement = "Chest",  unit = Config.AdMobRewardedChest },
+        };
+        static Action pendingReward; static bool rewardEarned;
+
+        static bool Ready(RSlot s) => s.ad != null && s.ad.CanShowAd();
+        static RSlot SlotFor(string placement) { foreach (var s in rSlots) if (s.placement == placement) return s; return rSlots[0]; }
+        static void LoadAllR() { foreach (var s in rSlots) LoadR(s); }
+
+        static void LoadR(RSlot s)
+        {
+            if (s.loading || Ready(s)) return;
+            s.loading = true;
+            RewardedAd.Load(s.unit, new AdRequest(), (ad, err) =>
             {
-                loadingR = false;
+                s.loading = false;
                 if (err != null || ad == null)
                 {
-                    Debug.LogWarning("[Ads] rewarded load failed: " + err);
-                    retryR++; App.I.Delay((float)Math.Pow(2, Math.Min(6, retryR)), LoadR); return;
+                    Debug.LogWarning("[Ads] rewarded (" + s.placement + ") load failed: " + err);
+                    s.retry++; App.I.Delay((float)Math.Pow(2, Math.Min(6, s.retry)), () => LoadR(s)); return;
                 }
-                retryR = 0; rewarded = ad;
+                s.retry = 0; s.ad = ad; GameAnalyticsController.Ad(GAAdAction.Loaded, GAAdType.RewardedVideo, s.placement);
+                ad.OnAdClicked += () => GameAnalyticsController.Ad(GAAdAction.Clicked, GAAdType.RewardedVideo, placeR);
                 ad.OnAdFullScreenContentFailed += e =>
                 {
-                    Debug.LogWarning("[Ads] rewarded show failed: " + e);
-                    pendingReward = null; Drop(ref rewarded, ad); LoadR();
+                    Debug.LogWarning("[Ads] rewarded (" + s.placement + ") show failed: " + e);
+                    GameAnalyticsController.AdFailed(GAAdType.RewardedVideo, placeR, GAAdError.InternalError);
+                    pendingReward = null; DropR(s, ad); LoadR(s);
                 };
                 ad.OnAdFullScreenContentClosed += () =>
                 {
-                    Drop(ref rewarded, ad); LoadR();
+                    DropR(s, ad); LoadR(s);
                     var cb = pendingReward; pendingReward = null;
                     if (rewardEarned && cb != null) App.I.Delay(.05f, () => { Sfx.Reward(); Haptics.Do("win"); cb(); });
                     rewardEarned = false;
                 };
             });
         }
+        static void DropR(RSlot s, RewardedAd ad) { if (ReferenceEquals(s.ad, ad)) s.ad = null; ad.Destroy(); }
 
         // ---- interstitial ----
         static Action pendingInter;
@@ -151,58 +184,83 @@ namespace FaultLine
                     Debug.LogWarning("[Ads] interstitial load failed: " + err);
                     retryI++; App.I.Delay((float)Math.Pow(2, Math.Min(6, retryI)), LoadI); return;
                 }
-                retryI = 0; inter = ad;
+                retryI = 0; inter = ad; GameAnalyticsController.Ad(GAAdAction.Loaded, GAAdType.Interstitial, "Interstitial");
+                ad.OnAdClicked += () => GameAnalyticsController.Ad(GAAdAction.Clicked, GAAdType.Interstitial, placeI);
                 ad.OnAdFullScreenContentFailed += e =>
                 {
                     Debug.LogWarning("[Ads] interstitial show failed: " + e);
-                    Drop(ref inter, ad); LoadI(); var cb = pendingInter; pendingInter = null; cb?.Invoke();
+                    GameAnalyticsController.AdFailed(GAAdType.Interstitial, placeI, GAAdError.InternalError);
+                    DropI(ad); LoadI(); var cb = pendingInter; pendingInter = null; cb?.Invoke();
                 };
                 ad.OnAdFullScreenContentClosed += () =>
                 {
-                    Drop(ref inter, ad); LoadI(); var cb = pendingInter; pendingInter = null; App.I.Delay(.05f, () => cb?.Invoke());
+                    DropI(ad); LoadI(); var cb = pendingInter; pendingInter = null; App.I.Delay(.05f, () => cb?.Invoke());
                 };
             });
         }
+        static void DropI(InterstitialAd ad) { if (ReferenceEquals(inter, ad)) inter = null; ad.Destroy(); }
 
-        static void Drop<T>(ref T slot, T ad) where T : class
-        {
-            if (ReferenceEquals(slot, ad)) slot = null;
-            (ad as InterstitialAd)?.Destroy(); (ad as RewardedAd)?.Destroy();
-        }
-
-        // ---- banner ----
+        // ---- banner: one AdMob unit per screen, each view kept so switching screens doesn't reload ----
+        class BSlot { public BannerView view; public BannerPosition pos; }
+        static readonly System.Collections.Generic.Dictionary<string, BSlot> banners = new System.Collections.Generic.Dictionary<string, BSlot>();
         static AdPosition AdPos(BannerPosition p) { return p == BannerPosition.Top ? AdPosition.Top : AdPosition.Bottom; }
 
         static void PlatformShowBanner()
         {
             if (!sdkReady) return; // shown once the SDK finishes initializing
-            if (banner != null && bannerBuiltFor != bannerPos) { banner.Destroy(); banner = null; }
-            if (banner == null)
+            foreach (var kv in banners) if (kv.Key != bannerPlace) kv.Value.view.Hide();
+            banners.TryGetValue(bannerPlace, out var b);
+            if (b != null && b.pos != bannerPos) { b.view.Destroy(); banners.Remove(bannerPlace); b = null; }
+            if (b == null)
             {
-                bannerBuiltFor = bannerPos;
-                banner = new BannerView(BId, AdSize.Banner, AdPos(bannerPos));
-                banner.OnBannerAdLoaded += () => { if (!BannerVisible) banner?.Hide(); };
-                banner.OnBannerAdLoadFailed += e => Debug.LogWarning("[Ads] banner load failed: " + e);
-                banner.LoadAd(new AdRequest());
+                string place = bannerPlace;
+                var view = new BannerView(BannerUnit(place), AdSize.Banner, AdPos(bannerPos));
+                b = new BSlot { view = view, pos = bannerPos }; banners[place] = b;
+                view.OnBannerAdLoaded += () => { GameAnalyticsController.Ad(GAAdAction.Loaded, GAAdType.Banner, place); if (!BannerVisible || bannerPlace != place) view.Hide(); };
+                view.OnBannerAdLoadFailed += e =>
+                {
+                    Debug.LogWarning("[Ads] banner (" + place + ") load failed: " + e);
+                    GameAnalyticsController.AdFailed(GAAdType.Banner, place, LoadErrorReason(e));
+                };
+                // one Show per impression the SDK records (a visible banner counts again on each auto-refresh)
+                view.OnAdImpressionRecorded += () => GameAnalyticsController.Ad(GAAdAction.Show, GAAdType.Banner, place);
+                view.OnAdClicked += () => GameAnalyticsController.Ad(GAAdAction.Clicked, GAAdType.Banner, place);
+                view.LoadAd(new AdRequest());
             }
-            banner.Show();
+            b.view.Show();
         }
-        static void PlatformHideBanner() { banner?.Hide(); }
+        static void PlatformHideBanner() { foreach (var b in banners.Values) b.view.Hide(); }
+        /// <summary>AdMob load error code → GA reason (0 internal, 1 invalid request, 2 network, 3 no fill).</summary>
+        static GAAdError LoadErrorReason(LoadAdError e)
+        {
+            switch (e != null ? e.GetCode() : -1)
+            {
+                case 0: return GAAdError.InternalError;
+                case 1: return GAAdError.InvalidRequest;
+                case 2: return GAAdError.Offline;
+                case 3: return GAAdError.NoFill;
+                default: return GAAdError.Unknown;
+            }
+        }
         static void RefreshMock() { }
 
         static void PlatformInterstitial(Action onDone)
         {
-            if (sdkReady && inter != null && inter.CanShowAd()) { pendingInter = onDone; inter.Show(); }
-            else { onDone(); if (sdkReady) LoadI(); }
+            if (sdkReady && inter != null && inter.CanShowAd()) { pendingInter = onDone; inter.Show(); GameAnalyticsController.Ad(GAAdAction.Show, GAAdType.Interstitial, placeI); }
+            else { GameAnalyticsController.AdFailed(GAAdType.Interstitial, placeI, GAAdError.NoFill); onDone(); if (sdkReady) LoadI(); }
         }
         static void PlatformRewarded(Action onRewarded, string msg, string got, string no)
         {
-            if (sdkReady && rewarded != null && rewarded.CanShowAd())
+            // this placement's own unit; if it has no ad yet, borrow any other loaded rewarded ad so the player isn't blocked
+            var s = SlotFor(placeR);
+            if (!Ready(s)) s = Array.Find(rSlots, Ready) ?? s;
+            if (sdkReady && Ready(s))
             {
                 pendingReward = onRewarded; rewardEarned = false; MarkReward();
-                rewarded.Show(reward => rewardEarned = true);
+                s.ad.Show(reward => rewardEarned = true);
+                GameAnalyticsController.Ad(GAAdAction.Show, GAAdType.RewardedVideo, placeR);
             }
-            else { NotReadyToast(); if (sdkReady) LoadR(); }
+            else { GameAnalyticsController.AdFailed(GAAdType.RewardedVideo, placeR, GAAdError.NoFill); NotReadyToast(); if (sdkReady) LoadAllR(); }
         }
 #else
         public static bool Live => false;
@@ -221,16 +279,24 @@ namespace FaultLine
                 mockBanner.style.backgroundColor = new Color(.04f, .07f, .08f, .95f);
                 U.L(Content.T("adLabel"), 11, U.Muted, U.Semi, mockBanner);
             }
-            float h = BannerHeight; mockBanner.style.height = h;
-            if (bannerPos == BannerPosition.Top) { mockBanner.style.top = 0; mockBanner.style.bottom = StyleKeyword.Auto; }
-            else { mockBanner.style.bottom = App.I.SafeBottom; mockBanner.style.top = StyleKeyword.Auto; }
+            float h = BannerHeight; mockBanner.style.height = h; mockBanner.style.position = Position.Absolute;
+            if (bannerPos == BannerPosition.Top) { mockBanner.style.top = new Length(0); mockBanner.style.bottom = StyleKeyword.Null; }
+            else { float sb = App.I.SafeBottom; mockBanner.style.bottom = new Length(float.IsNaN(sb) ? 0 : sb); mockBanner.style.top = StyleKeyword.Null; }
             mockBanner.style.display = DisplayStyle.Flex; mockBanner.BringToFront();
         }
         static void PlatformHideBanner() { if (mockBanner != null) mockBanner.style.display = DisplayStyle.None; }
         static void RefreshMock() { if (BannerVisible) PlatformShowBanner(); }
 
-        static void PlatformInterstitial(Action onDone) { if (MockShow != null) MockShow("interstitial", onDone, null, null, null); else onDone(); }
-        static void PlatformRewarded(Action onRewarded, string msg, string got, string no) { if (MockShow != null) MockShow("rewarded", onRewarded, msg, got, no); else NotReadyToast(); }
+        static void PlatformInterstitial(Action onDone)
+        {
+            if (MockShow != null) { GameAnalyticsController.Ad(GAAdAction.Show, GAAdType.Interstitial, placeI); MockShow("interstitial", onDone, null, null, null); }
+            else { GameAnalyticsController.AdFailed(GAAdType.Interstitial, placeI, GAAdError.NoFill); onDone(); }
+        }
+        static void PlatformRewarded(Action onRewarded, string msg, string got, string no)
+        {
+            if (MockShow != null) { GameAnalyticsController.Ad(GAAdAction.Show, GAAdType.RewardedVideo, placeR); MockShow("rewarded", onRewarded, msg, got, no); }
+            else { GameAnalyticsController.AdFailed(GAAdType.RewardedVideo, placeR, GAAdError.NoFill); NotReadyToast(); }
+        }
 #endif
     }
 }

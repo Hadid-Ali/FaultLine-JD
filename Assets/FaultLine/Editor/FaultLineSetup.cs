@@ -47,6 +47,7 @@ namespace FaultLine.EditorTools
             FixTextures("Assets/FaultLine/Resources/tex", 2048);
             FixTextures("Assets/FaultLine/Resources/icons", 256);
             FixTextures("Assets/FaultLine/Resources/ui", 512);
+            FixTextures("Assets/FaultLine/Resources/splash", 1024);
             foreach (var guid in AssetDatabase.FindAssets("t:AudioClip", new[] { "Assets/FaultLine/Resources/sfx" }))
             {
                 var ai = AssetImporter.GetAtPath(AssetDatabase.GUIDToAssetPath(guid)) as AudioImporter; if (ai == null) continue;

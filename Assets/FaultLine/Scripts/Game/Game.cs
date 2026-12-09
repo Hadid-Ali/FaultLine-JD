@@ -36,7 +36,7 @@ namespace FaultLine
         public double settleT0; public HashSet<int> settleSet; public double shakeT0; public float shakeAmp;
         public List<Particle> parts = new List<Particle>();
         public Action onHud, onReveal, onFail;
-        public bool gaOpen; // analytics: a progression Start was sent and not yet closed
+        public bool gaOpen; public double gaT0; // analytics: a progression Start was sent and not yet closed; its start time (ms)
 
         public int Target => P.target;
         public string Pic => def.pic;
@@ -130,6 +130,7 @@ namespace FaultLine
         public void Undo()
         {
             if (expert || phase != "play" || drag != null || snap != null || history.Count == 0) return;
+            GameAnalyticsController.TrackUndo(this);
             var h = history[history.Count - 1]; history.RemoveAt(history.Count - 1); st = Engine.ApplyMove(B, st, Engine.Inv(h.m)); hint = null; SetGuide();
             Sfx.Undo(); Haptics.Do("light"); onHud?.Invoke();
         }
@@ -140,6 +141,7 @@ namespace FaultLine
             var notes = new List<int>(); foreach (var h in history) notes.Add(0);
             Sfx.Win(history.Count); Haptics.Do("win");
             GameAnalyticsController.AttemptComplete(this, history.Count);
+            if (kind == Kind.Level && !expert && idx == Content.KI("LESSON_FREE") - 1) GameAnalyticsController.TrackTutorialComplete();
             onReveal?.Invoke();
         }
         void ExpertFail()

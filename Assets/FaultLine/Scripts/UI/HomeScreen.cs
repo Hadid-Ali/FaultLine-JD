@@ -29,8 +29,7 @@ namespace FaultLine
             var panel = U.Col(root); U.Pad(panel, 6, 14, 14, 14);
             card = U.Card(panel, 22); U.Pad(card, 16, 16); card.style.alignItems = Align.Center;
             rcTitle = U.L("", 17, U.Ink, U.Semi, card); rcText = U.L("", 13.5f, U.Muted, U.Body, card, TextAnchor.MiddleCenter, true); rcText.style.marginTop = 4; rcText.style.marginBottom = 12;
-            rcProg = U.E(null, card); rcProg.style.height = 5; rcProg.style.width = Length.Percent(80); U.Radius(rcProg, 3); rcProg.style.backgroundColor = U.Line; rcProg.style.marginBottom = 12; rcProg.style.overflow = Overflow.Hidden;
-            var rf = U.E("fill", rcProg); rf.style.height = 5; rf.style.backgroundColor = U.Gold; if (Save.Ar) { rf.style.position = Position.Absolute; rf.style.right = 0; }
+            rcProg = U.Bar(card, 5, out _); rcProg.style.width = Length.Percent(80); rcProg.style.marginBottom = 12;
             rcBtn = U.E(null, card);
             decor = U.Col(panel);
             U.L(Content.T("placeHint"), 12.5f, U.Muted, U.Body, decor, TextAnchor.MiddleCenter, true).style.marginBottom = 8;
@@ -57,7 +56,7 @@ namespace FaultLine
             tabs.Clear();
             foreach (var r in Content.Rooms)
             {
-                var t = U.E(null, tabs); U.Radius(t, 999); U.Pad(t, 7, 16); U.Border(t, 1, r.id == curRoom ? U.Hex("#D9B568", .55f) : U.Line); t.style.backgroundColor = r.id == curRoom ? U.Surface : new Color(0, 0, 0, 0); t.style.marginLeft = t.style.marginRight = 4;
+                var t = U.E(null, tabs); U.Radius(t, 999); U.Pad(t, 7, 16); U.Border(t, 1, r.id == curRoom ? U.Hex("#D9B568", .55f) : U.Line); t.style.backgroundColor = r.id == curRoom ? U.Surface : new Color(0, 0, 0, 0); U.Skin(t, r.id == curRoom ? "pill_selected" : "pill_surface"); t.style.marginLeft = t.style.marginRight = 4;
                 U.L(r.Name, 13.5f, r.id == curRoom ? U.Ink : U.Muted, U.Body, t); var id = r.id; U.Tap(t, () => { curRoom = id; sel = -1; Render(); });
             }
             ruin.style.backgroundImage = new StyleBackground(Content.Tex("home/" + R.ruin)); done.style.backgroundImage = new StyleBackground(Content.Tex("home/" + R.done));
@@ -160,7 +159,7 @@ namespace FaultLine
             else
             {
                 if (Save.Gold < f.price) { App.I.Toast(Content.F("needGold", f.price - Save.Gold)); Haptics.Do("light"); return; }
-                Save.Gold -= f.price; Sfx.Coins(3); App.I.FlyCoins(hGold.parent, view, 4);
+                Save.Gold -= f.price; GameAnalyticsController.TrackFurnitureBought(f.id, f.price); Sfx.Coins(3); App.I.FlyCoins(hGold.parent, view, 4);
             }
             float bx = .5f, by = f.wall ? .4f : f.floor ? .82f : .72f;
             var it = new JObj(); it["id"] = f.id; it["x"] = (double)(bx + UnityEngine.Random.Range(-.06f, .06f)); it["y"] = (double)(by + UnityEngine.Random.Range(-.03f, .03f)); it["flip"] = false;
@@ -171,7 +170,7 @@ namespace FaultLine
         // ---------- restore animation ----------
         void Restore(Room R)
         {
-            Save.Gold -= R.cost; Save.Persist(); hGold.text = Save.Gold.ToString(); U.Enable(rcBtn, false); App.I.FlyCoins(hGold.parent, view, 8);
+            Save.Gold -= R.cost; GameAnalyticsController.TrackRoomRestored(R.id, R.cost); Save.Persist(); hGold.text = Save.Gold.ToString(); U.Enable(rcBtn, false); App.I.FlyCoins(hGold.parent, view, 8);
             bool rm = Save.Comfort; float cx = W * .5f, cy = W * .6f, maxR = W * .95f;
             Sfx.Wind(); Haptics.Do("armed"); App.I.Delay(.45f, Sfx.Armed);
             // sand burst
@@ -189,7 +188,7 @@ namespace FaultLine
                 if (!rm && Time.realtimeSinceStartupAsDouble - lastNote > .16 && k < .95f) { lastNote = Time.realtimeSinceStartupAsDouble; Sfx.Sparkle(); for (int q = 0; q < 4; q++) { float a = UnityEngine.Random.value * Mathf.PI * 2; parts.Add(new Particle { x = cx + Mathf.Cos(a) * rr, y = cy + Mathf.Sin(a) * rr, vx = 0, vy = -10, g = 0, r = 1 + UnityEngine.Random.value * 2, life = 400, max = 400, c = new Color(1, .93f, .67f), o = .9f }); } }
             }, () =>
             {
-                fx.Clear(); RoomState(R.id)["restored"] = true; Save.Persist(); GameAnalyticsController.DesignEvent("room:restored:" + R.id); Sfx.Win(5); Haptics.Do("win"); App.I.Toast(Content.T("roomRestored")); Render(); Puff(.5f, .62f, true);
+                fx.Clear(); RoomState(R.id)["restored"] = true; Save.Persist(); Sfx.Win(5); Haptics.Do("win"); App.I.Toast(Content.T("roomRestored")); Render(); Puff(.5f, .62f, true);
             }));
         }
         void Puff(float x, float y, bool gold)
@@ -218,7 +217,7 @@ namespace FaultLine
             int yTop = Mathf.RoundToInt((panelRect.y) * k), h = Mathf.Clamp(Mathf.RoundToInt(panelRect.height * k), 1, full.height);
             int y = Mathf.Clamp(full.height - yTop - h, 0, full.height - h);
             var crop = new Texture2D(w, h, TextureFormat.RGB24, false); crop.SetPixels(full.GetPixels(x, y, w, h)); crop.Apply(); UnityEngine.Object.Destroy(full);
-            VisualElement box; var o = App.I.Overlay(out box); box.style.backgroundColor = U.Hex("#F7F2E8"); box.style.alignItems = Align.Center;
+            VisualElement box; var o = App.I.Overlay(out box); U.Unskin(box); U.Border(box, 1, U.Line); box.style.backgroundColor = U.Hex("#F7F2E8"); box.style.alignItems = Align.Center;
             var ph = U.E(null, box); U.Size(ph, 300, 300); ph.style.backgroundImage = new StyleBackground(crop); U.Radius(ph, 6);
             U.L(CurR.Name, 30, U.Hex("#2A2420"), U.Display, box).style.marginTop = 12; U.L("صدع · FAULT LINE", 15, U.Hex("#B8862E"), U.Semi, box);
             U.L(Save.Ar ? "خذ لقطة شاشة لحفظ الصورة" : "Take a screenshot to keep it", 12.5f, U.Hex("#6B6258"), U.Body, box).style.marginTop = 8;

@@ -98,17 +98,31 @@ namespace FaultLine
     }
 
     /// <summary>Edit these before publishing.</summary>
+
     public static class Config
     {
         public const string BundleId = "com.sooqista.faultline";
-        // Google AdMob — these are Google's public TEST IDs (always serve "Test Ad", safe to click).
-        // Before release replace them with your own AdMob IDs, and set the same App ID in
-        // Assets ▸ Google Mobile Ads ▸ Settings (that asset, not this constant, is what the SDK reads).
-        public const string AdMobAppIdAndroid = "ca-app-pub-3940256099942544~3347511713";
-        public const string AdMobBannerAndroid = "ca-app-pub-3940256099942544/6300978111";
-        public const string AdMobInterstitialAndroid = "ca-app-pub-3940256099942544/1033173712";
-        public const string AdMobRewardedAndroid = "ca-app-pub-3940256099942544/5224354917";
-        public const string ChallengeSite = "https://fault-line-sadaa.higgsfield.app/";
-        public const string PrivacyUrl = "https://faultgame.vercel.app/privacy.html";
+
+        // FaultLine - Real AdMob IDs
+        public const string AdMobAppIdAndroid =  "ca-app-pub-4524780225092461~9867416886";
+
+        public const string AdMobBannerMainMenu = "ca-app-pub-4524780225092461/5690167020";
+
+        public const string AdMobBannerLevelsList = "ca-app-pub-4524780225092461/5933709606";
+
+        public const string AdMobInterstitialAndroid = "ca-app-pub-4524780225092461/1639241379";
+
+        public const string AdMobRewardedHint = "ca-app-pub-4524780225092461/8134824976";
+
+        public const string AdMobRewardedPeek = "ca-app-pub-4524780225092461/1864930092";
+
+        public const string AdMobRewardedDoubleGold = "ca-app-pub-4524780225092461/9001571128";
+
+        public const string AdMobRewardedChest =  "ca-app-pub-4524780225092461/9820983722";
+
+        public const string ChallengeSite =  "https://fault-line-sadaa.higgsfield.app/";
+
+        public const string PrivacyUrl =  "https://faultgame.vercel.app/privacy.html";
     }
+
 }

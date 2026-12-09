@@ -36,7 +36,7 @@ namespace FaultLine
             I = this; Application.targetFrameRate = 60; Screen.sleepTimeout = SleepTimeout.SystemSetting;
             Input_Init();
             Content.Load(); Save.Load(); U.InitFonts(); U.ApplyTheme(Save.S("theme") != "light");
-            Sfx.Init(gameObject); GameAnalyticsController.Init(); AdsController.MockShow = MockAd; AdsController.Init();
+            Sfx.Init(gameObject); GameAnalyticsController.Init(); GameAnalyticsController.TrackLaunch(); AdsController.MockShow = MockAd; AdsController.Init();
             var cam = Camera.main; if (cam == null) { var cg = new GameObject("Camera"); cg.transform.SetParent(transform); cam = cg.AddComponent<Camera>(); }
             cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = U.Bg; cam.cullingMask = 0; cam.orthographic = true;
             ps = ScriptableObject.CreateInstance<PanelSettings>();
@@ -51,7 +51,7 @@ namespace FaultLine
 
         void Start()
         {
-            BuildAll(); Show("menu", false);
+            BuildAll(); Splash.Show(root, () => Show("menu", false));
             if (!string.IsNullOrEmpty(Application.absoluteURL)) OnDeepLink(Application.absoluteURL);
             Delay(1.2f, CheckClipboard);
         }
@@ -68,7 +68,7 @@ namespace FaultLine
             overLayer = U.E("over", root); U.Fill(overLayer);
             flyLayer = U.E("fly", root); U.Fill(flyLayer);
             toast = U.L("", 14, Color.white, U.Semi, root); U.Abs(toast, null, null, null, 110); toast.style.alignSelf = Align.Center;
-            toast.style.left = 24; toast.style.right = 24; U.Radius(toast, 14); U.Pad(toast, 10, 16); toast.style.backgroundColor = new Color(.04f, .07f, .08f, .92f);
+            toast.style.left = 24; toast.style.right = 24; U.Radius(toast, 14); U.Pad(toast, 10, 16); toast.style.backgroundColor = new Color(.04f, .07f, .08f, .92f); U.Skin(toast, "toast_14", 14);
             toast.style.whiteSpace = WhiteSpace.Normal; toast.style.display = DisplayStyle.None;
             root.focusable = true;
             root.RegisterCallback<NavigationCancelEvent>(e => { if (Time.frameCount != lastBackFrame) { lastBackFrame = Time.frameCount; GoBack(); } });
@@ -91,6 +91,7 @@ namespace FaultLine
         public void GoBack()
         {
             if (Time.frameCount == lastBackFrame && Time.frameCount > 0 && backHandled) return; backHandled = true; App.I.Delay(0.05f, () => backHandled = false);
+            if (Splash.Active) { Splash.Skip(); return; } // back on the splash skips it instead of quitting
             if (CloseTopOverlay()) return;
             if (screens.TryGetValue(cur, out var s) && s.Back()) return;
             if (cur != "menu") { if (cur == "game") game.Leave(); Show("menu"); }
@@ -103,7 +104,7 @@ namespace FaultLine
         {
             var o = U.E(null, overLayer); U.Fill(o); o.style.backgroundColor = new Color(0, 0, 0, .6f); o.pickingMode = PickingMode.Position;
             o.style.alignItems = Align.Center; o.style.justifyContent = Justify.Center; U.Pad(o, 24, 18);
-            box = U.E(null, o); box.pickingMode = PickingMode.Position; U.Radius(box, 24); box.style.backgroundColor = U.Surface2; U.Border(box, 1, U.Line); U.Pad(box, 22, 20);
+            box = U.E(null, o); box.pickingMode = PickingMode.Position; U.Radius(box, 24); box.style.backgroundColor = U.Surface2; U.Border(box, 1, U.Line); U.Skin(box, "sheet_26", 24); U.Pad(box, 22, 20);
             box.style.width = Length.Percent(100); box.style.maxWidth = 420;
             box.RegisterCallback<ClickEvent>(e => e.StopPropagation());
             if (dismissable) o.RegisterCallback<ClickEvent>(e => { CloseOverlay(o); onClose?.Invoke(); });
@@ -113,7 +114,7 @@ namespace FaultLine
         {
             var o = U.E(null, overLayer); U.Fill(o); o.pickingMode = PickingMode.Position; o.style.justifyContent = Justify.FlexEnd; U.Pad(o, 10, 10);
             o.style.backgroundColor = new Color(0, 0, 0, .25f);
-            box = U.E(null, o); box.pickingMode = PickingMode.Position; U.Radius(box, 26); box.style.backgroundColor = U.Surface2; U.Border(box, 1, U.Line); U.Pad(box, 22, 20, 18 + SafeBottom, 20);
+            box = U.E(null, o); box.pickingMode = PickingMode.Position; U.Radius(box, 26); box.style.backgroundColor = U.Surface2; U.Border(box, 1, U.Line); U.Skin(box, "sheet_26", 26); U.Pad(box, 22, 20, 18 + SafeBottom, 20);
             overlays.Add(o); return o;
         }
         public void CloseOverlay(VisualElement o) { if (o == null) return; overlays.Remove(o); o.RemoveFromHierarchy(); }
@@ -139,8 +140,7 @@ namespace FaultLine
             var sp = U.Card(box, 18); sp.style.height = 220; sp.style.justifyContent = Justify.Center; sp.style.alignItems = Align.Center; U.Pad(sp, 16, 16);
             U.L(Content.T("adHead"), 22, U.Gold, U.Display, sp).style.marginBottom = 8;
             U.L(Content.T("adBody").Replace("\\n", "\n"), 13, U.Muted, U.Body, sp, TextAnchor.MiddleCenter, true);
-            var bar = U.E(null, box); bar.style.height = 4; U.Radius(bar, 2); bar.style.backgroundColor = U.Line; bar.style.marginTop = 14; bar.style.marginBottom = 12;
-            var fill = U.E(null, bar); fill.style.height = 4; U.Radius(fill, 2); fill.style.backgroundColor = U.Gold; fill.style.width = Length.Percent(0);
+            VisualElement fill; var bar = U.Bar(box, 4, out fill); bar.style.marginTop = 14; bar.style.marginBottom = 12; fill.style.width = Length.Percent(0);
             var m = U.L(kind == "rewarded" ? (msg ?? Content.T("adRewarded")) : "", 13, U.Ink, U.Body, box, TextAnchor.MiddleCenter, true); m.style.marginBottom = 12;
             VisualElement main = null; VisualElement alt = null; float dur = kind == "rewarded" ? 5 : 4, skipAt = kind == "rewarded" ? dur : 2; bool finished = false;
             main = U.Btn(kind == "rewarded" ? Content.T("adContinue") : Content.F("adWait", Mathf.CeilToInt(skipAt)), U.BK.Primary, () =>
@@ -219,15 +219,20 @@ namespace FaultLine
         void ApplySafeArea()
         {
             if (root == null || root.panel == null) return;
-            var sa = Screen.safeArea; var pr = root.layout; if (pr.width < 10) return;
+            var sa = Screen.safeArea; var pr = root.layout; if (pr.width < 10 || Screen.height <= 0) return; // Screen.height can read 0 on the first frame
             if (sa == lastSafe && pr.size == lastPanel) return; lastSafe = sa; lastPanel = pr.size;
             float k = pr.height / Screen.height; float top = (Screen.height - sa.yMax) * k, bottom = sa.yMin * k;
             screenLayer.style.top = top; screenLayer.style.bottom = bottom; SafeBottom = bottom;
         }
 
         // ---------- challenge links ----------
-        void OnDeepLink(string url) { var c = Challenge.Parse(url); if (c != null) Delay(.5f, () => menu.ShowChallengeIntro(c)); }
-        void OnApplicationPause(bool paused) { if (!paused) Delay(.6f, CheckClipboard); }
+        void OnDeepLink(string url) { var c = Challenge.Parse(url); if (c == null) return; GameAnalyticsController.TrackChallengeOpened("Link"); Delay(.5f, () => menu.ShowChallengeIntro(c)); }
+        void OnApplicationPause(bool paused)
+        {
+            var g = game != null ? game.G : null;
+            if (cur == "game") GameAnalyticsController.TrackAppPause(g, paused);
+            if (!paused) Delay(.6f, CheckClipboard);
+        }
         string lastClip;
         void CheckClipboard()
         {
@@ -236,7 +241,7 @@ namespace FaultLine
             lastClip = clip; var c = Challenge.Parse(clip); if (c == null) return;
             string key = "clip" + c.n + c.t + c.mv; var seen = Save.Arr("chSeen"); if (seen.Contains(key)) return; seen.Add(key); Save.Persist();
             if (cur == "game" && game.G != null && game.G.phase == "play") return;
-            menu.ShowChallengeIntro(c);
+            GameAnalyticsController.TrackChallengeOpened("Clipboard"); menu.ShowChallengeIntro(c);
         }
     }
 }

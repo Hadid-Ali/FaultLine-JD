@@ -24,7 +24,7 @@ namespace FaultLine
         {
             root.style.flexDirection = FlexDirection.Column;
             Bars.Top(root, Content.T("levels"), out right);
-            var segs = U.Row(root); segs.style.alignSelf = Align.Center; U.Radius(segs, 999); U.Pad(segs, 4, 4); segs.style.backgroundColor = U.Surface; U.Border(segs, 1, U.Line); segs.style.marginTop = 6;
+            var segs = U.Row(root); segs.style.alignSelf = Align.Center; U.Radius(segs, 999); U.Pad(segs, 4, 4); segs.style.backgroundColor = U.Surface; U.Border(segs, 1, U.Line); U.Skin(segs, "pill_surface"); segs.style.marginTop = 6;
             segAll = Seg(segs, Content.T("tabAll"), () => Open("all")); segAlb = Seg(segs, Content.T("tabAlb"), () => Open("alb")); segX = Seg(segs, Content.T("segX"), () => Open("xp"));
             scroll = new ScrollView(ScrollViewMode.Vertical); scroll.style.flexGrow = 1; scroll.verticalScrollerVisibility = ScrollerVisibility.Hidden; scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden; root.Add(scroll);
             content = scroll.contentContainer; U.Pad(content, 16, 16, 28, 16);
@@ -35,13 +35,14 @@ namespace FaultLine
         }
         void SetSeg(VisualElement s, bool on)
         {
-            s.style.backgroundImage = on ? new StyleBackground(Content.Tex("tex/g_gold")) : new StyleBackground((Texture2D)null);
+            if (on) { s.style.backgroundImage = new StyleBackground(Content.Tex("tex/g_gold")); U.Skin(s, "btn_gold"); } else { U.Unskin(s); s.style.backgroundImage = new StyleBackground((Texture2D)null); }
             var l = s.Q<Label>("label"); l.style.color = on ? U.GoldInk : U.Muted; l.style.unityFontDefinition = new StyleFontDefinition(FontDefinition.FromFont(on ? U.Semi : U.Body));
         }
         public void Open(string t, string albId = null)
         {
             tab = t; SetSeg(segAll, t == "all"); SetSeg(segAlb, t == "alb"); SetSeg(segX, t == "xp");
-            right.Clear(); var sp = U.Row(right); U.Icon("star", 13, U.Gold, sp); var sl = U.L(" " + Meta.TotalStars(), 14, U.Gold, U.Bold, sp); U.L("/" + Content.Levels.Count * 3, 11, U.Muted, U.Body, sp);
+            // "★ 3 /123" reads left-to-right in both languages (as in the reference); LRM keeps "/123" from flipping in Arabic
+            right.Clear(); var sp = U.Row(right, 0, false); U.Icon("star", 13, U.Gold, sp); var sl = U.L(Meta.TotalStars().ToString(), 14, U.Gold, U.Bold, sp); sl.style.marginLeft = 5; var tot = U.L("‎/" + Content.Levels.Count * 3, 11, U.Muted, U.Body, sp); tot.style.marginLeft = 4;
             if (Meta.Crowns() > 0) { U.Icon("crown", 14, U.Hex("#CDB6FF"), sp).style.marginLeft = 8; U.L(" " + Meta.Crowns(), 13, U.Hex("#CDB6FF"), U.Bold, sp); }
             sp.style.flexDirection = FlexDirection.Row;
             content.Clear(); scroll.scrollOffset = Vector2.zero;
@@ -60,18 +61,19 @@ namespace FaultLine
             var lv = Content.Levels[i]; bool ev = Meta.IsEventPic(lv.pic), locked = !Meta.LvOpen(i);
             var b = U.E(null); b.style.width = Length.Percent(33.33f); b.style.alignItems = Align.Center; b.style.marginBottom = 20; U.Pad(b, 0, 7);
             var frame = expert ? U.Hex("#9C7EF0") : ev ? U.Hex("#E07AA8") : locked ? U.Line : U.Hex("#C9A050");
-            var hex = new HexImage(Content.Pic(lv.pic), 100, frame);
-            if (locked) hex.tint = new Color(.35f, .35f, .35f, .6f);
+            var hex = new HexImage(locked ? U.Gray(Content.Pic(lv.pic)) : Content.Pic(lv.pic), 100, frame);
+            if (locked) hex.tint = new Color(.62f, .62f, .62f, .85f); // greyscale, dimmed — as in the reference
             b.Add(hex);
             if (ev) { var x2 = U.Badge("×2", b, Content.Tex("tex/g_pink"), U.Hex("#3a0f22")); U.Abs(x2, null, 2, 8); }
             if (Meta.Crowned(i)) { var cr = U.Icon("crown", 24, U.Hex("#F3D27A"), b); U.Abs(cr, null, -6); cr.style.alignSelf = Align.Center; cr.style.left = Length.Percent(50); cr.style.marginLeft = -12; }
-            var n = U.Row(b); n.style.marginTop = 7; n.style.justifyContent = Justify.Center;
-            U.L((i + 1).ToString(), 13, U.Ink, U.Semi, n); var nm = U.L(Content.PicName(lv.pic), 12, U.Muted, U.Body, n); nm.style.marginLeft = nm.style.marginRight = 4; nm.style.overflow = Overflow.Hidden; nm.style.textOverflow = TextOverflow.Ellipsis; nm.style.maxWidth = 80;
-            if (locked) { U.L(Content.T("locked"), 11, U.Muted, U.Body, b).style.marginTop = 3; }
+            // "1 Kuwait Towers": bold number + name on one centred label that wraps between words
+            var nm = U.L("<b><color=#" + ColorUtility.ToHtmlStringRGB(U.Ink) + ">" + (i + 1) + "</color></b> " + Content.PicName(lv.pic), 13.5f, U.Muted, U.Body, b, TextAnchor.UpperCenter, true);
+            nm.enableRichText = true; nm.style.marginTop = 8; nm.style.maxWidth = Length.Percent(100);
+            if (locked) { U.L(Content.T("locked"), 16, U.Ink, U.Body, b).style.marginTop = 6; }
             else
             {
-                var gr = U.Row(b, 0, false); gr.style.marginTop = 4; var best = Save.BestOf(i);
-                for (int k = 0; k < 3; k++) { var d = U.E(null, gr); U.Size(d, 6, 6); d.style.rotate = new Rotate(new Angle(45)); d.style.marginLeft = d.style.marginRight = 2.5f; d.style.backgroundColor = best != null && best.I("grade") >= k ? U.Gold : U.Line; }
+                var gr = U.Row(b, 0, false); gr.style.marginTop = 6; var best = Save.BestOf(i);
+                for (int k = 0; k < 3; k++) { var d = U.E(null, gr); U.Size(d, 7, 7); d.style.rotate = new Rotate(new Angle(45)); d.style.marginLeft = d.style.marginRight = 2.5f; d.style.backgroundColor = best != null && best.I("grade") >= k ? U.Gold : U.Line; }
                 U.Tap(b, () => { if (expert) App.I.game.StartExpert(i); else App.I.game.StartLevel(i); });
             }
             return b;
@@ -80,7 +82,7 @@ namespace FaultLine
         {
             var m = U.E(null); U.Size(m, 78, 78); m.style.flexShrink = 0;
             float[][] pos = { new[] { 0f, 0f }, new[] { 39f, 0f }, new[] { 19.5f, 33f } };
-            for (int k = 0; k < 3 && k < A.pics.Count; k++) { var h = new HexImage(Content.Pic(A.pics[k]), 38); U.Abs(h, pos[k][0], pos[k][1]); m.Add(h); }
+            for (int k = 0; k < 3 && k < A.pics.Count; k++) { var h = new HexImage(Content.Pic(A.pics[k]), 39); U.Abs(h, pos[k][0], pos[k][1]); m.Add(h); }
             return m;
         }
         void Albums()
@@ -89,7 +91,7 @@ namespace FaultLine
             foreach (var A in list)
             {
                 var st = Meta.Stats(A); var sv = Meta.AlbSave(A.id); bool ev = A == E.A;
-                var c = U.Card(content, 20); c.style.flexDirection = Save.Ar ? FlexDirection.RowReverse : FlexDirection.Row; c.style.alignItems = Align.Center; U.Pad(c, 14, 14); c.style.marginBottom = 14;
+                var c = U.Card(content, 22); c.style.flexDirection = Save.Ar ? FlexDirection.RowReverse : FlexDirection.Row; c.style.alignItems = Align.Center; U.Pad(c, 16, 18); c.style.marginBottom = 16; c.style.flexShrink = 0;
                 if (sv.B("m")) U.Border(c, 1.5f, U.Hex("#E2BE70")); else if (sv.B("c")) U.Border(c, 1, U.Hex("#D9B568", .55f)); else if (ev) U.Border(c, 1, U.Hex("#E87AAA", .6f));
                 if (ev) c.style.backgroundColor = new Color(232 / 255f, 120 / 255f, 170 / 255f, .1f);
                 c.Add(Mosaic(A));
@@ -100,12 +102,11 @@ namespace FaultLine
         }
         void Info(VisualElement c, string title, Meta.AlbStats st, string sub)
         {
-            var inf = U.Col(c); inf.style.flexGrow = 1; inf.style.flexShrink = 1; inf.style.marginLeft = inf.style.marginRight = 14;
+            var inf = U.Col(c); inf.style.flexGrow = 1; inf.style.flexShrink = 1; inf.style.flexBasis = 0; inf.style.marginLeft = inf.style.marginRight = 16;
             var al = Save.Ar ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
-            U.L(title, 16, U.Ink, U.Semi, inf, al);
-            var bar = U.E(null, inf); bar.style.height = 5; U.Radius(bar, 3); bar.style.backgroundColor = U.Line; bar.style.marginTop = 6; bar.style.marginBottom = 6; bar.style.overflow = Overflow.Hidden;
-            var f = U.E(null, bar); f.style.height = 5; U.Radius(f, 3); f.style.backgroundColor = U.Gold; f.style.width = Length.Percent(st.n > 0 ? st.solved * 100f / st.n : 0); if (Save.Ar) { f.style.position = Position.Absolute; f.style.right = 0; }
-            U.L(sub, 11.5f, U.Muted, U.Body, inf, al, true);
+            U.L(title, 17, U.Ink, U.Semi, inf, al);
+            VisualElement f; var bar = U.Bar(inf, 5, out f); bar.style.marginTop = 8; bar.style.marginBottom = 6; f.style.width = Length.Percent(st.n > 0 ? st.solved * 100f / st.n : 0);
+            U.L(sub, 12, U.Muted, U.Body, inf, al, true);
         }
         void Album(string id)
         {
@@ -127,7 +128,7 @@ namespace FaultLine
             if (!any) { var p = U.L(Content.T("xEmpty"), 14, U.Muted, U.Body, content, TextAnchor.MiddleCenter, true); U.Pad(p, 24, 18); return; }
             Grid(content, i => { var bb = Save.BestOf(i); return i >= 9 && bb != null && bb.I("grade") == 2; }, true);
         }
-        public override void OnShow() { AdsController.ShowBannerOn(root, BannerPosition.Bottom); }
+        public override void OnShow() { AdsController.ShowBannerOn(root, BannerPosition.Bottom, AdsController.BannerLevelsList); }
         public override void OnHide() { AdsController.HideBannerOn(root); }
         public override bool Back() { return false; }
     }
@@ -151,12 +152,12 @@ namespace FaultLine
         void Refresh()
         {
             list.Clear(); string on = Content.T("on"), off = Content.T("off");
-            Row(Content.T("lang"), null, Content.T("langBtn"), () => { Save.D["lang"] = Save.Ar ? "en" : "ar"; Save.Persist(); App.I.Rebuild(); });
-            Row(Content.T("theme"), null, U.Dark ? Content.T("themeDark") : Content.T("themeLight"), () => { Save.D["theme"] = U.Dark ? "light" : "dark"; Save.Persist(); App.I.Rebuild(); });
-            Row(Content.T("sound"), null, Save.Sound ? on : off, () => { Save.D["sound"] = !Save.Sound; Save.Persist(); Refresh(); });
-            Row(Content.T("haptics"), null, Save.B("haptics", true) ? on : off, () => { Save.D["haptics"] = !Save.B("haptics", true); Save.Persist(); Haptics.Do("commit"); Refresh(); });
+            Row(Content.T("lang"), null, Content.T("langBtn"), () => { Save.D["lang"] = Save.Ar ? "en" : "ar"; Save.Persist(); GameAnalyticsController.TrackSetting("Language", Save.Ar ? "Ar" : "En"); App.I.Rebuild(); });
+            Row(Content.T("theme"), null, U.Dark ? Content.T("themeDark") : Content.T("themeLight"), () => { Save.D["theme"] = U.Dark ? "light" : "dark"; Save.Persist(); GameAnalyticsController.TrackSetting("Theme", U.Dark ? "Light" : "Dark"); App.I.Rebuild(); });
+            Row(Content.T("sound"), null, Save.Sound ? on : off, () => { Save.D["sound"] = !Save.Sound; Save.Persist(); GameAnalyticsController.TrackSetting("Sound", Save.Sound ? "On" : "Off"); Refresh(); });
+            Row(Content.T("haptics"), null, Save.B("haptics", true) ? on : off, () => { Save.D["haptics"] = !Save.B("haptics", true); Save.Persist(); GameAnalyticsController.TrackSetting("Haptics", Save.B("haptics", true) ? "On" : "Off"); Haptics.Do("commit"); Refresh(); });
             Row(Content.T("liveBoard"), Content.T("liveHint"), Save.B("liveBoard", true) ? on : off, () => { Save.D["liveBoard"] = !Save.B("liveBoard", true); Save.Persist(); Refresh(); });
-            Row(Content.T("comfort"), Content.T("comfortHint"), Save.Comfort ? on : off, () => { Save.D["comfort"] = !Save.Comfort; Save.Persist(); Refresh(); });
+            Row(Content.T("comfort"), Content.T("comfortHint"), Save.Comfort ? on : off, () => { Save.D["comfort"] = !Save.Comfort; Save.Persist(); GameAnalyticsController.TrackSetting("Comfort", Save.Comfort ? "On" : "Off"); Refresh(); });
             Row(Content.T("removeAds"), null, Save.B("adsRemoved") ? on : off, () => { Save.D["adsRemoved"] = !Save.B("adsRemoved"); Save.Persist(); Refresh(); });
             Row(Content.T("reset"), null, Content.T("resetBtn"), () => App.I.Confirm(Content.T("resetTitle"), Content.T("resetWarn"), Content.T("resetBtn"), () => { Save.Reset(); App.I.Toast(Content.T("resetDone")); Sfx.Undo(); App.I.Rebuild(); }), U.BK.Red);
             var pv = U.L(Save.Ar ? "سياسة الخصوصية" : "Privacy policy", 13, U.Gold, U.Body, list); pv.style.marginTop = 22; U.Tap(pv, () => Application.OpenURL(Config.PrivacyUrl));

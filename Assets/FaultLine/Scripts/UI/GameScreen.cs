@@ -7,7 +7,7 @@ namespace FaultLine
 {
     public class GameScreen : Scr
     {
-        public Game G; BoardView board; VisualElement hud, wrap, raceBar, raceFill, muteBtn, hintBtn, peekBtn, undoBtn, restartBtn, showLayer, goldPillEl;
+        public Game G; BoardView board; bool raceOver; VisualElement hud, wrap, raceBar, raceFill, muteBtn, hintBtn, peekBtn, undoBtn, restartBtn, showLayer, goldPillEl;
         Label title, picName, lesson, sCuts, sTarget, sRest, gGold, hBadge, pBadge, rcMe, rcThem, shGrade, shName, shFact, shTap;
         int lastGrade;
         public override void Build()
@@ -23,21 +23,23 @@ namespace FaultLine
             var rt = U.Row(bar); muteBtn = U.IconBtn(Save.Sound ? "soundOn" : "soundOff", ToggleMute, rt, 44, 22); U.IconBtn("help", Help, rt, 44, 22); U.Gap(rt, 8);
             // stats
             var stats = U.Row(hud); stats.style.justifyContent = Justify.SpaceAround; U.Pad(stats, 6, 16);
-            goldPillEl = U.GoldPill(out gGold, stats);
             var c1 = U.Row(stats); U.L(Content.T("cuts") + " ", 13, U.Muted, U.Body, c1); sCuts = U.L("0", 14, U.Ink, U.Bold, c1); U.L(" / " + Content.T("target") + " ", 13, U.Muted, U.Body, c1); sTarget = U.L("0", 14, U.Ink, U.Bold, c1);
             var c2 = U.Row(stats); U.L(Content.T("restored") + " ", 13, U.Muted, U.Body, c2); sRest = U.L("", 14, U.Ink, U.Bold, c2);
-            lesson = U.L("", 15, U.Ink, U.Body, hud, TextAnchor.UpperCenter, true); U.Pad(lesson, 6, 28, 0, 28); lesson.style.minHeight = 40; lesson.style.opacity = .88f;
+            goldPillEl = U.GoldPill(out gGold, stats); // reference order: Cuts · Restored · gold (mirrored in Arabic)
+            U.Border(goldPillEl, 1, U.Hex("#D9B568", .55f)); U.Skin(goldPillEl, "pill_selected"); gGold.style.color = U.Gold; // in-game gold pill is the gold-ringed one
+            lesson = U.L("", 15, U.Ink, U.Body, hud, TextAnchor.UpperCenter, true); U.Pad(lesson, 6, 44, 0, 44); lesson.style.minHeight = 40; lesson.style.opacity = .88f;
             raceBar = U.Row(hud); U.Pad(raceBar, 2, 22); rcMe = U.L("", 13, U.Ink, U.Semi, raceBar);
-            var rb = U.E(null, raceBar); rb.style.flexGrow = 1; rb.style.height = 8; U.Radius(rb, 4); rb.style.backgroundColor = U.Line; rb.style.marginLeft = rb.style.marginRight = 10; rb.style.overflow = Overflow.Hidden;
-            raceFill = U.E(null, rb); raceFill.style.height = 8; U.Radius(raceFill, 4); raceFill.style.backgroundImage = new StyleBackground(Content.Tex("tex/g_race")); if (Save.Ar) { raceFill.style.position = Position.Absolute; raceFill.style.right = 0; }
+            var rb = U.Bar(raceBar, 8, out raceFill, "bar_fill_race"); rb.style.flexGrow = 1; rb.style.marginLeft = rb.style.marginRight = 10;
             rcThem = U.L("", 13, U.Muted, U.Semi, raceBar);
             wrap = U.E(null, hud); wrap.style.flexGrow = 1;
             // controls
             var ctl = U.Row(hud); ctl.style.justifyContent = Justify.SpaceAround; U.Pad(ctl, 6, 18, 14, 18);
-            hintBtn = Ctl(ctl, "hint", Content.T("hint"), OnHint, out hBadge, true);
-            peekBtn = Ctl(ctl, "peek", Content.T("peek"), null, out pBadge, false);
-            restartBtn = Ctl(ctl, "restart", Content.T("restart"), () => { if (G == null || G.drag != null || G.snap != null) return; App.I.CloseAllOverlays(); G.Restart(); Hud(); }, out _, false);
+            // reference order (English, left to right): Undo · Restart · Peek · Hint — U.Row mirrors it for Arabic
             undoBtn = Ctl(ctl, "undo", Content.T("undo"), () => G?.Undo(), out _, false);
+            restartBtn = Ctl(ctl, "restart", Content.T("restart"), () => { if (G == null || G.drag != null || G.snap != null) return; App.I.CloseAllOverlays(); G.Restart(); Hud(); }, out _, false);
+            peekBtn = Ctl(ctl, "peek", Content.T("peek"), null, out pBadge, false);
+            hintBtn = Ctl(ctl, "hint", Content.T("hint"), OnHint, out hBadge, true);
+            U.Show(undoBtn.Q("badge"), false); U.Show(restartBtn.Q("badge"), false); // only Hint and Peek carry a counter badge
             var ring = peekBtn.Q("ring");
             peekBtn.RegisterCallback<PointerDownEvent>(e => PeekDown(e.pointerId));
             peekBtn.RegisterCallback<PointerUpEvent>(e => { if (G != null) G.peek = false; });
@@ -53,7 +55,7 @@ namespace FaultLine
         VisualElement Ctl(VisualElement p, string icon, string label, Action a, out Label badge, bool gold)
         {
             var c = U.Col(p); c.style.alignItems = Align.Center; c.style.width = 62; c.pickingMode = PickingMode.Position;
-            var ring = U.E("ring", c); U.Size(ring, 52, 52); U.Radius(ring, 26); ring.style.backgroundColor = U.Surface; U.Border(ring, 1, gold ? U.Hex("#D9B568", .6f) : U.Line); ring.style.alignItems = Align.Center; ring.style.justifyContent = Justify.Center;
+            var ring = U.E("ring", c); U.Size(ring, 52, 52); U.Radius(ring, 26); ring.style.backgroundColor = U.Surface; U.Border(ring, 1, gold ? U.Hex("#D9B568", .6f) : U.Line); U.Skin(ring, gold ? "circle_52_gold" : "circle_52", 26); ring.style.alignItems = Align.Center; ring.style.justifyContent = Justify.Center;
             U.Icon(icon, 24, gold ? U.Gold : U.Ink, ring); U.L(label, 11.5f, U.Muted, U.Body, c).style.marginTop = 6;
             var b = U.Badge("", c); U.Abs(b, null, -4, 0); badge = b.Q<Label>("label"); b.name = "badge";
             if (a != null) U.Tap(c, a, false); return c;
@@ -66,7 +68,8 @@ namespace FaultLine
         public void Resume(Game g) { Begin(g, true); }
         void Begin(Game g, bool resume = false)
         {
-            if (G != g) GameAnalyticsController.AttemptFail(G);
+            if (raceOver) { raceOver = false; U.Skin(raceFill, "bar_fill_race", 4); }
+            if (G != g) GameAnalyticsController.AttemptAbandon(G, "Switch");
             App.I.CloseAllOverlays(); G = g; G.onHud = Hud; G.onReveal = () => { }; G.onFail = ExpertFail;
             if (!resume) GameAnalyticsController.AttemptStart(g);
             board.SetGame(g); showLayer.style.display = DisplayStyle.None; hud.style.opacity = 1;
@@ -77,7 +80,7 @@ namespace FaultLine
         }
         public void Leave()
         {
-            if (G != null) { GameAnalyticsController.AttemptFail(G); board.StopLiving(); }
+            if (G != null) { GameAnalyticsController.AttemptAbandon(G, "Quit"); board.StopLiving(); }
             App.I.CloseAllOverlays();
         }
         bool LessonFree => G.kind == Kind.Level && G.idx < Content.KI("LESSON_FREE") && !G.expert;
@@ -99,9 +102,10 @@ namespace FaultLine
                 int h = Save.HintsLeft(Content.KI("FREE_HINTS")); U.Show(hb, true); hBadge.text = h > 0 ? h.ToString() : Content.T("adBadge");
             }
         }
-        void ToggleMute() { Save.D["sound"] = !Save.Sound; Save.Persist(); U.SetIcon(muteBtn, Save.Sound ? "soundOn" : "soundOff"); App.I.Toast(Save.Sound ? Content.T("soundOn") : Content.T("soundOff")); }
+        void ToggleMute() { Save.D["sound"] = !Save.Sound; Save.Persist(); GameAnalyticsController.TrackSetting("Sound", Save.Sound ? "On" : "Off"); U.SetIcon(muteBtn, Save.Sound ? "soundOn" : "soundOff"); App.I.Toast(Save.Sound ? Content.T("soundOn") : Content.T("soundOff")); }
         void Help()
         {
+            GameAnalyticsController.TrackHelpOpened();
             VisualElement box; App.I.Sheet(out box);
             U.L(Content.T("helpTitle"), 20, U.Ink, U.Bold, box).style.marginBottom = 10;
             for (int i = 1; i <= 7; i++) { var l = U.L(Content.T("help" + i), 14, U.Muted, U.Body, box, Save.Ar ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft, true); l.style.marginBottom = 8; }
@@ -113,8 +117,8 @@ namespace FaultLine
             if (!LessonFree)
             {
                 int n = G.peeksLeft >= 0 ? G.peeksLeft : Content.KI("PEEKS");
-                if (n <= 0) { var g0 = G; AdsController.ShowRewarded(() => { GameAnalyticsController.DesignEvent("peek:rewarded"); if (G == g0) { G.peeksLeft = 3; Hud(); } }, Content.T("adPeek"), Content.T("adPeekGot"), Content.T("adNoReward")); return; }
-                G.peeksLeft = n - 1; Hud();
+                if (n <= 0) { var g0 = G; AdsController.ShowRewarded(() => { GameAnalyticsController.TrackPeekRefill(); if (G == g0) { G.peeksLeft = 3; Hud(); } }, Content.T("adPeek"), Content.T("adPeekGot"), Content.T("adNoReward"), "Peek"); return; }
+                G.peeksLeft = n - 1; Hud(); GameAnalyticsController.TrackPeek(G);
             }
             G.peek = true; Sfx.Touch();
         }
@@ -122,11 +126,11 @@ namespace FaultLine
         {
             if (G == null || G.expert || G.phase != "play" || G.drag != null || G.snap != null) return;
             if (G.hint.HasValue) { board.PlayHint(); return; }
-            if (LessonFree) { ShowHint(); return; }
-            if (Save.HintsLeft(Content.KI("FREE_HINTS")) > 0) { Save.D["hintsUsed"] = (double)(Save.I("hintsUsed") + 1); Save.Persist(); ShowHint(); Hud(); return; }
-            var g0 = G; AdsController.ShowRewarded(() => { GameAnalyticsController.DesignEvent("hint:rewarded"); if (G == g0) ShowHint(); });
+            if (LessonFree) { ShowHint("Lesson"); return; }
+            if (Save.HintsLeft(Content.KI("FREE_HINTS")) > 0) { Save.D["hintsUsed"] = (double)(Save.I("hintsUsed") + 1); Save.Persist(); ShowHint("Free"); Hud(); return; }
+            var g0 = G; AdsController.ShowRewarded(() => { if (G == g0) ShowHint("Rewarded"); }, placement: "Hint");
         }
-        void ShowHint() { if (G.tFirst <= 0) G.tFirst = Util.NowMs; var m = G.ComputeHint(); if (!m.HasValue) return; G.hint = m; GameAnalyticsController.DesignEvent("hint:used"); Sfx.Hint(); Haptics.Do("hint"); App.I.Toast(Content.T("tapAgain")); }
+        void ShowHint(string source) { if (G.tFirst <= 0) G.tFirst = Util.NowMs; var m = G.ComputeHint(); if (!m.HasValue) return; G.hint = m; GameAnalyticsController.TrackHint(G, source); Sfx.Hint(); Haptics.Do("hint"); App.I.Toast(Content.T("tapAgain")); }
 
         public override void Tick(double now, float dt)
         {
@@ -135,7 +139,7 @@ namespace FaultLine
             {
                 double el = G.phase == "play" ? (G.tFirst > 0 ? now - G.tFirst : 0) : G.solveMs; float k = Mathf.Min(1, (float)(el / G.ch.t));
                 raceFill.style.width = Length.Percent(k * 100); bool over = el > G.ch.t;
-                raceFill.style.backgroundImage = new StyleBackground(Content.Tex(over ? "tex/g_red" : "tex/g_race")); rcMe.style.color = over ? U.Hex("#F0705F") : U.Ink;
+                if (over != raceOver) { raceOver = over; U.Skin(raceFill, over ? "btn_red" : "bar_fill_race", 4); } rcMe.style.color = over ? U.Hex("#F0705F") : U.Ink;
                 rcMe.text = Content.T("me") + " " + Util.FmtT(el); rcThem.text = G.ch.n + " " + Util.FmtT(G.ch.t);
             }
             if (G.phase == "show")
@@ -168,11 +172,14 @@ namespace FaultLine
             showLayer.style.display = DisplayStyle.None; hud.style.opacity = 1;
             int gr = G.Grade(); lastGrade = gr; int prevGold = Save.Gold; int earned = AwardGold(gr);
             VisualElement box; var o = App.I.Sheet(out box); o.style.backgroundColor = new Color(0, 0, 0, 0); o.userData = "locked";
-            U.L(Content.Grade(gr), 34, U.Gold, U.Display, box);
+            Frost(box, Content.Pic(G.Pic));
+            U.L(Content.Grade(gr), Save.Ar ? 34 : 30, U.Gold, U.Display, box);
             var sub = U.Row(box); sub.style.justifyContent = Justify.Center; sub.style.marginTop = 2;
-            U.L(Content.T("cuts") + " " + G.history.Count + "   ·   " + Content.T("target") + " " + G.Target, 13, U.Muted, U.Body, sub);
+            // "Cuts 0    Target 1" — muted labels, bold values (as the stats row)
+            foreach (var kv in new[] { new[] { Content.T("cuts"), G.history.Count.ToString() }, new[] { Content.T("target"), G.Target.ToString() } })
+            { var it = U.Row(sub); it.style.marginLeft = it.style.marginRight = 12; U.L(kv[0] + " ", 15, U.Muted, U.Body, it); U.L(kv[1], 15, U.Ink, U.Bold, it); }
             string note = G.hintedAttempt ? Content.T("silver") : (G.history.Count < G.Target ? Content.T("beat") : (G.replayHalf ? Content.T("replayHalf") : ""));
-            if (note != "") U.L(note, 13, U.Muted, U.Body, box, TextAnchor.MiddleCenter, true).style.marginTop = 4;
+            if (note != "") U.L(note, 14, U.Muted, U.Body, box, TextAnchor.MiddleCenter, true).style.marginTop = 8;
             // persist outcome
             if (G.kind == Kind.Level && G.expert) { Save.Obj("crown")[G.idx.ToString()] = 1.0; }
             else if (G.kind == Kind.Level)
@@ -183,10 +190,10 @@ namespace FaultLine
             }
             else if (G.kind == Kind.Daily) { var nb = new JObj(); nb["grade"] = (double)gr; nb["cuts"] = (double)G.history.Count; Save.D.O("daily")[G.date] = nb; }
             Save.Persist();
-            rExtra = U.E(null, box); rExtra.style.flexDirection = FlexDirection.Row; rExtra.style.flexWrap = Wrap.Wrap; rExtra.style.justifyContent = Justify.Center; rExtra.style.marginTop = 10;
+            rExtra = U.E(null, box); rExtra.style.flexDirection = FlexDirection.Row; rExtra.style.flexWrap = Wrap.Wrap; rExtra.style.justifyContent = Justify.Center; rExtra.style.marginTop = 14;
             int bonus = DepthAfterSolve();
             // gold row
-            var gr2 = U.Row(box); gr2.style.justifyContent = Justify.Center; gr2.style.marginTop = 12; gr2.style.marginBottom = 14;
+            var gr2 = U.Row(box); gr2.style.justifyContent = Justify.Center; gr2.style.marginTop = 6; gr2.style.marginBottom = 16;
             rGoldPill = U.GoldPill(out rGold, gr2, true); rGold.text = "+0";
             rDouble = U.Btn(Content.T("doubleGold"), U.BK.Surface, DoubleGold, gr2, 42); U.Gap(gr2, 10);
             SetDouble();
@@ -196,12 +203,26 @@ namespace FaultLine
             var row = U.Row(box);
             var rp = U.Btn(Content.T("replay"), U.BK.Surface, () => { App.I.CloseOverlay(o); G.Restart(); }, row, 50); rp.style.flexGrow = 1; rp.style.flexBasis = 0;
             if (Content.FactOf(G.Pic) != null) { var st = U.Btn(Content.T("aboutPic"), U.BK.Surface, Story, row, 50); st.style.flexGrow = 1; st.style.flexBasis = 0; }
-            var ch = U.Btn(G.kind == Kind.Challenge ? Content.T("chalReplyBtn") : Content.T("chal"), U.BK.Wa, SendChallenge, row, 50, "whatsapp"); ch.style.flexGrow = 1.3f; ch.style.flexBasis = 0;
-            foreach (var bl in row.Query<Label>("label").ToList()) bl.style.fontSize = 13; // three buttons share one row — smaller text so long labels fit
+            var ch = U.Btn(G.kind == Kind.Challenge ? Content.T("chalReplyBtn") : Content.T("chal"), U.BK.Wa, SendChallenge, row, 50, "whatsapp"); ch.style.flexGrow = 1; ch.style.flexBasis = 0; // the three are equal width in the reference
+            // three buttons share one row: 14pt text that wraps between words; buttons grow to fit two lines
+            foreach (var bl in row.Query<Label>("label").ToList()) { bl.style.fontSize = 14; bl.style.whiteSpace = WhiteSpace.Normal; bl.style.flexShrink = 1; }
+            foreach (var bb in row.Children()) { bb.style.height = StyleKeyword.Auto; bb.style.minHeight = 60; bb.style.paddingTop = bb.style.paddingBottom = 10; bb.style.paddingLeft = bb.style.paddingRight = 6; }
+            var wic = ch.Q("icon") ?? (ch.childCount > 1 ? ch[0] : null); if (wic != null) { wic.style.marginLeft = wic.style.marginRight = 0; if (Save.Ar) wic.style.marginLeft = 4; else wic.style.marginRight = 4; } // tight, so "Challenge" stays on one line
             U.Gap(row, 8);
             bool next = G.kind == Kind.Level && !G.expert && G.idx < Content.Levels.Count - 1 && Meta.LvOpen(G.idx + 1);
             if (next) { var nx = U.Btn(Content.T("next"), U.BK.Primary, () => { App.I.CloseOverlay(o); Next(); }, box, 54); nx.style.marginTop = 10; }
             else { var mn = U.Btn(Content.T("close"), U.BK.Ghost, () => { App.I.CloseOverlay(o); Leave(); App.I.Show("menu"); }, box, 46); mn.style.marginTop = 6; }
+        }
+        /// <summary>Frosted-glass sheet (as in the reference): a blurred copy of the picture under a dark scrim that deepens towards the bottom.</summary>
+        static void Frost(VisualElement box, Texture2D pic)
+        {
+            if (!U.Dark) return; var blur = U.Blur(pic); if (blur == null) return;
+            U.Unskin(box); box.style.backgroundColor = U.Hex("#0B1214"); U.Border(box, 1, new Color(1, 1, 1, .10f)); box.style.overflow = Overflow.Hidden;
+            var glass = U.E("glass"); box.Insert(0, glass); U.Fill(glass); U.Radius(glass, 25);
+            glass.style.backgroundImage = new StyleBackground(blur); glass.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Cover); glass.style.opacity = .85f;
+            var scrim = U.E("scrim"); box.Insert(1, scrim); U.Fill(scrim); U.Radius(scrim, 25); scrim.style.backgroundColor = new Color(.04f, .07f, .08f, .18f);
+            var fade = U.E("fade"); box.Insert(2, fade); U.Fill(fade); U.Radius(fade, 25);
+            fade.style.backgroundImage = new StyleBackground(U.FadeDown()); fade.style.backgroundSize = new BackgroundSize(Length.Percent(100), Length.Percent(100)); fade.style.unityBackgroundImageTintColor = new Color(.035f, .06f, .07f, .80f);
         }
         int AwardGold(int gr)
         {
@@ -210,24 +231,26 @@ namespace FaultLine
             else if (G.kind == Kind.Challenge) { earned = Save.DayLeft("chal", Challenge.CH_PER_DAY) > 0 ? (G.ChalWon() ? Challenge.CH_GOLD_WIN : Challenge.CH_GOLD_PLAY) : 0; if (earned > 0) Save.DayUse("chal"); }
             else if (G.expert) { bool first = !Meta.Crowned(G.idx); earned = first ? Meta.EXPERT_GOLD : 15; G.xFirst = first; }
             else { bool first = Save.BestOf(G.idx) == null; earned = first ? Meta.GoldByGrade(gr) : Mathf.RoundToInt(Meta.GoldByGrade(gr) / 2f); G.replayHalf = !first; G.evX2 = Meta.IsEventPic(G.Pic); if (G.evX2) earned *= 2; }
+            GameAnalyticsController.TrackLevelGold(G, earned);
             int prev = Save.Gold; G.goldEarned = earned; G.doubled = false; Save.Gold = prev + earned; G.dispGold = prev; Save.Persist(); Hud();
             return earned;
         }
         void Chip(string text, string kind)
         {
-            var c = U.E(null, rExtra); U.Radius(c, 999); U.Pad(c, 5, 11); c.style.backgroundColor = U.Surface; c.style.marginLeft = c.style.marginRight = 3; c.style.marginBottom = 6;
+            var c = U.E(null, rExtra); U.Radius(c, 15); U.Pad(c, 5, 14); c.style.height = 30; c.style.justifyContent = Justify.Center; c.style.backgroundColor = U.Surface; c.style.marginLeft = c.style.marginRight = 3; c.style.marginBottom = 6;
             Color bc = U.Line, tc = U.Ink;
             if (kind == "hot") { bc = U.Hex("#FF9650", .6f); tc = U.Hex("#FFB27A"); } else if (kind == "ev") { bc = U.Hex("#E07AA8", .65f); tc = U.Hex("#F2A7C8"); } else if (kind == "alb") { bc = U.Hex("#D9B568", .75f); tc = U.Gold; }
-            U.Border(c, 1, bc); U.L(text, 12.5f, tc, U.Semi, c);
+            U.Border(c, 1, bc); if (kind != "hot" && kind != "ev" && kind != "alb") U.Skin(c, "pill_surface"); U.L(text, 12.5f, tc, U.Semi, c);
             c.style.scale = new Scale(new Vector3(.6f, .6f, 1)); c.style.opacity = 0; int k = rExtra.childCount;
             App.I.Delay(.9f + k * .25f, () => App.I.Anim(.45f, t => { float e = 1 + 2.4f * Mathf.Pow(t - 1, 3) + 1.4f * Mathf.Pow(t - 1, 2); c.style.opacity = t; float s = Mathf.Lerp(.6f, 1, e); c.style.scale = new Scale(new Vector3(s, s, 1)); }));
         }
         int DepthAfterSolve()
         {
-            int bonus = 0; int sg = Meta.BumpStreak(); if (sg > 0) { bonus += sg; Chip(Content.F("streakGot", Save.D.O("streak").I("n"), sg), "hot"); }
+            int bonus = 0; int sg = Meta.BumpStreak(); if (sg > 0) { bonus += sg; GameAnalyticsController.TrackStreak(Save.D.O("streak").I("n"), sg); Chip(Content.F("streakGot", Save.D.O("streak").I("n"), sg), "hot"); }
             if (G.kind == Kind.Challenge)
             {
                 var o = G.ch; bool win = G.ChalWon(); string key = "p" + o.n + o.t + o.mv;
+                GameAnalyticsController.TrackChallengeResult(win);
                 if (!Challenge.Seen(key)) { var h = Challenge.H2H(o.n); if (win) h["w"] = h.D("w") + 1; else h["l"] = h.D("l") + 1; }
                 var hh = Challenge.H2H(o.n);
                 Chip(win ? Content.F("chalWin", Util.FmtT(G.solveMs), Util.FmtT(o.t)) : Content.F("chalLose", Util.FmtT(G.solveMs), Util.FmtT(o.t)), win ? "alb" : "hot");
@@ -246,8 +269,8 @@ namespace FaultLine
                 if (A != null)
                 {
                     var st = Meta.Stats(A); var s = Meta.AlbSave(A.id);
-                    if (st.solved == st.n && !s.B("c")) { s["c"] = 1.0; Save.Gold += Meta.ALB_DONE; bonus += Meta.ALB_DONE; Chip(Content.F("albDone", Meta.ALB_DONE) + " · " + A.Name, "alb"); }
-                    if (st.master == st.n && !s.B("m")) { s["m"] = 1.0; Save.Gold += Meta.ALB_MASTER; bonus += Meta.ALB_MASTER; Chip(Content.F("albMaster", Meta.ALB_MASTER), "alb"); }
+                    if (st.solved == st.n && !s.B("c")) { s["c"] = 1.0; Save.Gold += Meta.ALB_DONE; GameAnalyticsController.TrackAlbumReward(A.id, false, Meta.ALB_DONE); bonus += Meta.ALB_DONE; Chip(Content.F("albDone", Meta.ALB_DONE) + " · " + A.Name, "alb"); }
+                    if (st.master == st.n && !s.B("m")) { s["m"] = 1.0; Save.Gold += Meta.ALB_MASTER; GameAnalyticsController.TrackAlbumReward(A.id, true, Meta.ALB_MASTER); bonus += Meta.ALB_MASTER; Chip(Content.F("albMaster", Meta.ALB_MASTER), "alb"); }
                 }
             }
             Save.Persist(); return bonus;
@@ -270,16 +293,15 @@ namespace FaultLine
             var g0 = G;
             AdsController.ShowRewarded(() =>
             {
-                GameAnalyticsController.DesignEvent("gold:double", g0.goldEarned);
-                if (G != g0) return; Save.DayUse("gad"); int pg = Save.Gold; Save.Gold = pg + G.goldEarned; G.doubled = true; Save.Persist();
+                if (G != g0) return; Save.DayUse("gad"); int pg = Save.Gold; Save.Gold = pg + G.goldEarned; GameAnalyticsController.TrackGoldDoubled(G.goldEarned); G.doubled = true; Save.Persist();
                 App.I.Delay(.7f, () => FlyGameGold(pg, G.goldEarned)); MenuScreen.CountUp(rGold, G.goldEarned, G.goldEarned * 2, "+"); Sfx.Coins(6); Haptics.Do("win"); SetDouble();
-            }, Content.T("adGold"), Content.T("adGoldGot"), Content.T("adNoReward"));
+            }, Content.T("adGold"), Content.T("adGoldGot"), Content.T("adNoReward"), "Double");
         }
         void Next()
         {
             int nx = G.idx + 1; Save.D["sinceAd"] = (double)(Save.I("sinceAd") + 1); Save.Persist();
             double lr = Save.D.D("lastReward"); bool recent = lr > 0 && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - lr < 60000;
-            if (!Save.B("adsRemoved") && G.idx >= 3 && Save.I("sinceAd") >= 2 && !recent) { Save.D["sinceAd"] = 0.0; Save.Persist(); AdsController.ShowInterstitial(() => StartLevel(nx)); }
+            if (!Save.B("adsRemoved") && G.idx >= 3 && Save.I("sinceAd") >= 2 && !recent) { Save.D["sinceAd"] = 0.0; Save.Persist(); AdsController.ShowInterstitial(() => StartLevel(nx), "NextLevel"); }
             else StartLevel(nx);
         }
         void Story()
@@ -295,6 +317,7 @@ namespace FaultLine
         {
             NameSheet.Need(() =>
             {
+                GameAnalyticsController.TrackChallengeShared(G);
                 string pn = Content.PicName(G.Pic); double ms = G.solveMs; int c = G.history.Count;
                 var pay = Challenge.Spec(G); pay["t"] = Math.Round(ms); pay["c"] = (double)c; pay["n"] = Save.S("name");
                 if (G.kind == Kind.Challenge)
